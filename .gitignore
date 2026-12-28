@@ -1,0 +1,12 @@
+# Build outputs
+*.ipa
+*.apk
+Payload/
+build/
+.gradle/
+local.properties
+ios/*.xcodeproj
+ios/build/
+android/app/build/
+android/build/
+.DS_Store
