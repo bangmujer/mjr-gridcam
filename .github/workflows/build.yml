@@ -1,4 +1,4 @@
-name: "MJR GridCam"
+name: "GridCam"
 
 on:
   push:
@@ -35,12 +35,12 @@ jobs:
           VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
           test -n "$APK"
-          cp "$APK" "../MJR-GridCam-$VERSION.apk"
-          ls -lh "../MJR-GridCam-$VERSION.apk"
+          cp "$APK" "../GridCam-$VERSION.apk"
+          ls -lh "../GridCam-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: mjr-gridcam-apk
-          path: MJR-GridCam-*.apk
+          path: GridCam-*.apk
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -81,12 +81,12 @@ jobs:
           rm -rf Payload
           mkdir -p Payload
           cp -r "$APP" Payload/
-          zip -qry "../MJR-GridCam-$VERSION.ipa" Payload
-          ls -lh "../MJR-GridCam-$VERSION.ipa"
+          zip -qry "../GridCam-$VERSION.ipa" Payload
+          ls -lh "../GridCam-$VERSION.ipa"
       - uses: actions/upload-artifact@v4
         with:
           name: mjr-gridcam-ipa
-          path: MJR-GridCam-*.ipa
+          path: GridCam-*.ipa
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -111,16 +111,16 @@ jobs:
           set -euo pipefail
           ls -lh dist
           VERSION=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          NOTES="MJR GridCam $VERSION - kamera grid 2x3 native Swift + Kotlin. IPA unsigned untuk TrollStore, APK release arm64/armv7."
+          NOTES="GridCam $VERSION - kamera grid 2x3 native Swift + Kotlin. IPA unsigned untuk TrollStore, APK release arm64/armv7."
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" dist/* --clobber
           else
-            gh release create "v$VERSION" dist/* --title "MJR GridCam $VERSION" --notes "$NOTES"
+            gh release create "v$VERSION" dist/* --title "GridCam $VERSION" --notes "$NOTES"
           fi
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest dist/* --clobber
-            gh release edit latest --title "MJR GridCam $VERSION (latest)" --notes "$NOTES"
+            gh release edit latest --title "GridCam $VERSION (latest)" --notes "$NOTES"
           else
-            gh release create latest dist/* --title "MJR GridCam $VERSION (latest)" --notes "$NOTES"
+            gh release create latest dist/* --title "GridCam $VERSION (latest)" --notes "$NOTES"
           fi
           gh release view "v$VERSION" --json assets --jq '.assets[].name'
