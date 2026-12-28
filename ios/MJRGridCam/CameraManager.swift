@@ -32,8 +32,8 @@ final class CameraManager: NSObject, ObservableObject {
     private nonisolated let photoOutput = AVCapturePhotoOutput()
     private nonisolated let sessionQueue = DispatchQueue(label: "com.bangmujer.mjrgridcam.session")
 
-    private nonisolated var videoInput: AVCaptureDeviceInput?
-    private nonisolated var isConfigured = false
+    private nonisolated(unsafe) var videoInput: AVCaptureDeviceInput?
+    private nonisolated(unsafe) var isConfigured = false
 
     private var pendingCompletion: ((UIImage?) -> Void)?
 
