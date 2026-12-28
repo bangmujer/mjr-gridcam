@@ -218,7 +218,7 @@ struct ContentView: View {
             Text("Semua foto dan keterangan akan dihapus.")
         }
         .alert(
-            "MJR GridCam",
+            "GridCam",
             isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
@@ -251,7 +251,7 @@ struct ContentView: View {
             Image(systemName: "video.slash.fill")
                 .font(.system(size: 40))
             Text(camera.state == .denied
-                ? "Izin kamera ditolak.\nAktifkan izin Kamera untuk MJR GridCam di Pengaturan, atau isi sel dari galeri."
+                ? "Izin kamera ditolak.\nAktifkan izin Kamera untuk GridCam di Pengaturan, atau isi sel dari galeri."
                 : "Kamera tidak tersedia di perangkat ini.\nIsi sel dari galeri.")
                 .font(.callout)
                 .multilineTextAlignment(.center)
@@ -509,7 +509,7 @@ struct ContentView: View {
             ? Self.timestampString()
             : String(safeLabel)
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MJRGridCam-\(namePart).jpg")
+            .appendingPathComponent("GridCam-\(namePart).jpg")
         do {
             try data.write(to: url, options: .atomic)
             return url
@@ -717,7 +717,7 @@ private struct ResultSheetView: View {
                         ShareLink(
                             item: Image(uiImage: item.image),
                             preview: SharePreview(
-                                Text("Kolase MJR GridCam"),
+                                Text("Kolase GridCam"),
                                 image: Image(uiImage: item.image)
                             )
                         ) {
@@ -741,7 +741,7 @@ private struct ResultSheetView: View {
                 }
             }
             .alert(
-                "MJR GridCam",
+                "GridCam",
                 isPresented: Binding(
                     get: { message != nil },
                     set: { if !$0 { message = nil } }
@@ -776,7 +776,7 @@ private struct ResultSheetView: View {
                     }
                 default:
                     isSaving = false
-                    message = "Izin menyimpan ke Foto ditolak. Aktifkan izin Foto untuk MJR GridCam di Pengaturan."
+                    message = "Izin menyimpan ke Foto ditolak. Aktifkan izin Foto untuk GridCam di Pengaturan."
                 }
             }
         }

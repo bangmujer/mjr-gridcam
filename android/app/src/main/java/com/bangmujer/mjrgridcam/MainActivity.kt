@@ -595,8 +595,8 @@ class MainActivity : ComponentActivity() {
     private fun resultFileName(): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val safeLabel = label.replace(Regex("[^A-Za-z0-9_-]"), "")
-        return if (safeLabel.isEmpty()) "MJRGridCam_$stamp.jpg"
-        else "MJRGridCam_${safeLabel}_$stamp.jpg"
+        return if (safeLabel.isEmpty()) "GridCam_$stamp.jpg"
+        else "GridCam_${safeLabel}_$stamp.jpg"
     }
 
     private fun saveResult(result: Bitmap) {
@@ -608,7 +608,7 @@ class MainActivity : ComponentActivity() {
                         put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                         put(
                             MediaStore.Images.Media.RELATIVE_PATH,
-                            Environment.DIRECTORY_PICTURES + "/MJR GridCam"
+                            Environment.DIRECTORY_PICTURES + "/GridCam"
                         )
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
@@ -624,7 +624,7 @@ class MainActivity : ComponentActivity() {
                     true
                 } else {
                     val dir = File(
-                        getExternalFilesDir(Environment.DIRECTORY_PICTURES), "MJR GridCam"
+                        getExternalFilesDir(Environment.DIRECTORY_PICTURES), "GridCam"
                     ).apply { mkdirs() }
                     FileOutputStream(File(dir, resultFileName())).use { out ->
                         result.compress(Bitmap.CompressFormat.JPEG, 92, out)
@@ -634,7 +634,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 false
             }
-            toastOnUi(if (ok) "Tersimpan di Galeri (Pictures/MJR GridCam)" else "Gagal menyimpan")
+            toastOnUi(if (ok) "Tersimpan di Galeri (Pictures/GridCam)" else "Gagal menyimpan")
         }
     }
 

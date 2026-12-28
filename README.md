@@ -1,4 +1,4 @@
-# MJR GridCam
+# GridCam
 
 Kamera grid 2×3 native — SwiftUI (iOS) + Kotlin/CameraX (Android).
 Jepret 6 foto berurutan ke dalam grid, tambah keterangan (mis. `#9-B`)
@@ -25,6 +25,6 @@ GitHub Actions (`.github/workflows/build.yml`) membangun:
 
 Keduanya diterbitkan ke GitHub Release versi + rolling `latest`.
 
-Bundle/application ID: `com.bangmujer.mjrgridcam` · Versi 0.1.0
+Bundle/application ID: `com.bangmujer.mjrgridcam` · Versi 0.1.1
 
 — MJR
