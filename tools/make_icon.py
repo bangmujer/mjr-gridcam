@@ -1,51 +1,89 @@
 #!/usr/bin/env python3
-"""Generate MJR GridCam AppIcon1024.png with stdlib only.
+"""Generate GridCam AppIcon1024.png with stdlib only.
 
-Design: navy background, 2x3 photo grid, red banner strip on top.
+Design H "Aperture Neon" (pilihan user 2026-12-28): latar teal gelap,
+outline grid 2x3 neon, diafragma kamera di tengah.
 Usage: make_icon.py <output.png>
 """
+import math
 import struct
 import sys
 import zlib
 
 SIZE = 1024
-NAVY = (10, 35, 66)
-RED = (220, 30, 45)
-CELL = (235, 238, 242)
-CELL_DARK = (180, 190, 205)
-GAP = (255, 255, 255)
+BG = (6, 24, 28)
+NEON = (0, 230, 215)
+GRID = (0, 200, 190)
+DISC = (8, 34, 40)
+WHITE = (255, 255, 255)
+
+MARGIN = 110
+TOP = 110
+GRID_W = SIZE - 2 * MARGIN
+GRID_H = SIZE - TOP - MARGIN
+CELL_W = GRID_W / 2
+CELL_H = GRID_H / 3
+CX = CY = SIZE / 2
+DISC_R = 230
+
+
+def rounded_rect_dist(x, y, x0, y0, x1, y1, r):
+    """Jarak bertanda ke tepi rounded-rect (negatif di dalam)."""
+    cx = (x0 + x1) / 2
+    cy = (y0 + y1) / 2
+    hx = (x1 - x0) / 2 - r
+    hy = (y1 - y0) / 2 - r
+    qx = abs(x - cx) - hx
+    qy = abs(y - cy) - hy
+    ax = max(qx, 0.0)
+    ay = max(qy, 0.0)
+    return math.hypot(ax, ay) + min(max(qx, qy), 0.0) - r
+
+
+def segment_dist(x, y, x1, y1, x2, y2):
+    dx = x2 - x1
+    dy = y2 - y1
+    length2 = dx * dx + dy * dy
+    t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / length2))
+    px = x1 + t * dx
+    py = y1 + t * dy
+    return math.hypot(x - px, y - py)
+
+
+BLADES = []
+for k in range(6):
+    a1 = math.radians(k * 60 + 15)
+    a2 = math.radians(k * 60 + 95)
+    BLADES.append((
+        CX + 205 * math.cos(a1), CY + 205 * math.sin(a1),
+        CX + 95 * math.cos(a2), CY + 95 * math.sin(a2),
+    ))
 
 
 def pixel(x, y):
-    # Red strip across the very top.
-    if y < 46:
-        return RED
-    # Banner trapezoid hanging from top center.
-    banner_top, banner_bottom = 0, 190
-    if banner_top <= y < banner_bottom:
-        t = (y - banner_top) / (banner_bottom - banner_top)
-        half = 300 - int(70 * t)  # narrows toward the bottom
-        if abs(x - SIZE // 2) <= half:
-            # Red outline near the slanted/bottom edge.
-            if abs(x - SIZE // 2) > half - 16 or y > banner_bottom - 18:
-                return RED
-            return NAVY
-    # Grid area.
-    margin = 92
-    grid_top = 150
-    grid_w = SIZE - 2 * margin
-    grid_h = SIZE - grid_top - margin
-    if margin <= x < margin + grid_w and grid_top <= y < grid_top + grid_h:
-        col_w = grid_w // 2
-        row_h = grid_h // 3
-        col = (x - margin) // col_w
-        row = (y - grid_top) // row_h
-        lx = (x - margin) % col_w
-        ly = (y - grid_top) % row_h
-        if lx < 10 or ly < 10:
-            return GAP
-        return CELL if (col + row) % 2 == 0 else CELL_DARK
-    return NAVY
+    # Cakram diafragma di atas grid.
+    dist_center = math.hypot(x - CX, y - CY)
+    if dist_center <= DISC_R + 8:
+        if abs(dist_center - DISC_R) <= 8:
+            return NEON
+        if abs(dist_center - 70) <= 6:
+            return WHITE
+        for x1, y1, x2, y2 in BLADES:
+            if segment_dist(x, y, x1, y1, x2, y2) <= 8:
+                return NEON
+        return DISC
+
+    # Outline sel grid 2x3.
+    if MARGIN <= x < MARGIN + GRID_W and TOP <= y < TOP + GRID_H:
+        col = int((x - MARGIN) // CELL_W)
+        row = int((y - TOP) // CELL_H)
+        x0 = MARGIN + col * CELL_W + 8
+        y0 = TOP + row * CELL_H + 8
+        x1 = MARGIN + (col + 1) * CELL_W - 8
+        y1 = TOP + (row + 1) * CELL_H - 8
+        if abs(rounded_rect_dist(x, y, x0, y0, x1, y1, 26)) <= 4.5:
+            return GRID
+    return BG
 
 
 def main():
