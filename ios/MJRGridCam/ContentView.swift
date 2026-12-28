@@ -7,7 +7,7 @@ import UIKit
 /// State grid: 6 sel foto, sel aktif, mode foto ulang, dan label.
 @MainActor
 final class GridViewModel: ObservableObject {
-    @Published var photos: [UIImage?] = Array(repeating: nil, count: 6)
+    @Published var photos: [GridPhoto?] = Array(repeating: nil, count: 6)
     @Published var activeIndex = 0
     @Published var retakeIndex: Int?
     @Published var label = ""
@@ -35,11 +35,34 @@ final class GridViewModel: ObservableObject {
     }
 
     func fill(_ image: UIImage, at index: Int) {
-        photos[index] = image
+        photos[index] = GridPhoto(image: image)
         if retakeIndex == index {
             retakeIndex = nil
         }
         advance(from: index)
+    }
+
+    /// Isi banyak foto berurutan mulai dari sel awal, wrap-around,
+    /// menimpa isi lama. Urutan array = urutan pilihan user.
+    func fillMultiple(_ images: [UIImage], startingAt start: Int) {
+        guard !images.isEmpty else { return }
+        var lastIndex = start
+        for (offset, image) in images.enumerated() {
+            let index = (start + offset) % photos.count
+            photos[index] = GridPhoto(image: image)
+            if retakeIndex == index {
+                retakeIndex = nil
+            }
+            lastIndex = index
+        }
+        advance(from: lastIndex)
+    }
+
+    func updateTransform(at index: Int, scale: CGFloat, offsetX: CGFloat, offsetY: CGFloat) {
+        guard photos[index] != nil else { return }
+        photos[index]?.scale = scale
+        photos[index]?.offsetX = offsetX
+        photos[index]?.offsetY = offsetY
     }
 
     func deletePhoto(at index: Int) {
@@ -69,6 +92,10 @@ final class GridViewModel: ObservableObject {
     }
 }
 
+struct EditorTarget: Identifiable {
+    let id: Int
+}
+
 struct ResultItem: Identifiable {
     let id = UUID()
     let image: UIImage
@@ -84,6 +111,10 @@ struct ContentView: View {
     @State private var showPicker = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var pickerTargetIndex = 0
+    @State private var showMultiPicker = false
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var multiPickerStartIndex = 0
+    @State private var editorTarget: EditorTarget?
     @State private var showLabelSheet = false
     @State private var showResetConfirm = false
     @State private var resultItem: ResultItem?
@@ -184,6 +215,12 @@ struct ContentView: View {
             titleVisibility: .visible,
             presenting: dialogIndex
         ) { index in
+            Button("Atur Foto") {
+                // Tunggu dialog tertutup dulu sebelum sheet tampil.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    editorTarget = EditorTarget(id: index)
+                }
+            }
             Button("Foto Ulang") {
                 model.beginRetake(index)
             }
@@ -208,6 +245,29 @@ struct ContentView: View {
         .onChange(of: pickerItem) { _, newItem in
             guard let newItem else { return }
             loadPickedPhoto(newItem, into: pickerTargetIndex)
+        }
+        .photosPicker(
+            isPresented: $showMultiPicker,
+            selection: $pickerItems,
+            maxSelectionCount: 6,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .onChange(of: pickerItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            loadPickedPhotos(newItems, startingAt: multiPickerStartIndex)
+        }
+        .sheet(item: $editorTarget) { target in
+            if let photo = model.photos[target.id] {
+                PhotoEditorView(photo: photo, cellIndex: target.id) { scale, offsetX, offsetY in
+                    model.updateTransform(
+                        at: target.id,
+                        scale: scale,
+                        offsetX: offsetX,
+                        offsetY: offsetY
+                    )
+                }
+            }
         }
         .sheet(isPresented: $showLabelSheet) {
             LabelSheetView(initialLabel: model.label) { newLabel in
@@ -417,14 +477,17 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack {
             Button {
-                pickerTargetIndex = model.activeIndex
-                showPicker = true
+                // Galeri utama: tandai sampai 6 foto sekaligus,
+                // diisi berurutan mulai dari sel aktif.
+                multiPickerStartIndex = model.activeIndex
+                showMultiPicker = true
             } label: {
                 Image(systemName: "photo.on.rectangle")
                     .font(.system(size: 22, weight: .semibold))
                     .frame(width: 52, height: 52)
                     .background(Color.white.opacity(0.15), in: Circle())
             }
+            .accessibilityLabel("Impor sampai 6 foto dari galeri")
 
             Spacer()
 
@@ -501,6 +564,34 @@ struct ContentView: View {
         }
     }
 
+    /// Muat foto pilihan multi berurutan (urutan pilihan terjaga),
+    /// lalu isi grid mulai dari sel awal.
+    private func loadPickedPhotos(_ items: [PhotosPickerItem], startingAt start: Int) {
+        Task { @MainActor in
+            var images: [UIImage] = []
+            var failedCount = 0
+            for item in items {
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        images.append(image.normalizedUpright())
+                    } else {
+                        failedCount += 1
+                    }
+                } catch {
+                    failedCount += 1
+                }
+            }
+            if !images.isEmpty {
+                model.fillMultiple(images, startingAt: start)
+            }
+            if failedCount > 0 {
+                errorMessage = "\(failedCount) foto dari galeri tidak bisa dibaca."
+            }
+            pickerItems = []
+        }
+    }
+
     private func finishTapped() {
         let image = CollageComposer.compose(photos: model.photos, label: model.label)
         resultItem = ResultItem(image: image, fileURL: writeTempJPEG(image))
@@ -536,7 +627,7 @@ struct ContentView: View {
 // MARK: - Sel grid
 
 private struct GridCellView: View {
-    let photo: UIImage?
+    let photo: GridPhoto?
     let index: Int
     let isActive: Bool
     let isRetake: Bool
@@ -548,11 +639,14 @@ private struct GridCellView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let photo {
-                Image(uiImage: photo)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: width, height: height)
-                    .clipped()
+                TransformedPhotoView(
+                    image: photo.image,
+                    scale: photo.scale,
+                    offsetX: photo.offsetX,
+                    offsetY: photo.offsetY,
+                    width: width,
+                    height: height
+                )
             } else {
                 // Sel aktif kosong transparan memperlihatkan preview;
                 // sel kosong lain digelapkan supaya aktif menonjol.
@@ -602,6 +696,179 @@ private struct GridCellView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
+    }
+}
+
+
+/// Tampilan foto dengan transform sel: latar hitam, ukuran dasar
+/// aspect-fill dikali scale, pusat digeser offset ternormalisasi,
+/// clip ke bingkai. Semantik sama persis dengan CollageComposer.
+private struct TransformedPhotoView: View {
+    let image: UIImage
+    let scale: CGFloat
+    let offsetX: CGFloat
+    let offsetY: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+
+    private var displayWidth: CGFloat {
+        let base = max(width / max(image.size.width, 1), height / max(image.size.height, 1))
+        return image.size.width * base * scale
+    }
+
+    private var displayHeight: CGFloat {
+        let base = max(width / max(image.size.width, 1), height / max(image.size.height, 1))
+        return image.size.height * base * scale
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            Image(uiImage: image)
+                .resizable()
+                .frame(width: displayWidth, height: displayHeight)
+                .position(
+                    x: width / 2 + offsetX * width,
+                    y: height / 2 + offsetY * height
+                )
+        }
+        .frame(width: width, height: height)
+        .clipped()
+    }
+}
+
+// MARK: - Editor atur foto
+
+/// Atur foto per sel ala IG: cubit zoom, geser posisi, Pas/Penuh.
+private struct PhotoEditorView: View {
+    let photo: GridPhoto
+    let cellIndex: Int
+    let onSave: (CGFloat, CGFloat, CGFloat) -> Void
+
+    @State private var scale: CGFloat
+    @State private var offsetX: CGFloat
+    @State private var offsetY: CGFloat
+    @State private var pinchBaseScale: CGFloat?
+    @State private var dragBaseOffset: (x: CGFloat, y: CGFloat)?
+    @Environment(\.dismiss) private var dismiss
+
+    init(
+        photo: GridPhoto,
+        cellIndex: Int,
+        onSave: @escaping (CGFloat, CGFloat, CGFloat) -> Void
+    ) {
+        self.photo = photo
+        self.cellIndex = cellIndex
+        self.onSave = onSave
+        _scale = State(initialValue: photo.scale)
+        _offsetX = State(initialValue: photo.offsetX)
+        _offsetY = State(initialValue: photo.offsetY)
+    }
+
+    private func clampScale(_ value: CGFloat) -> CGFloat {
+        min(max(value, photo.fitScale), 4)
+    }
+
+    private func clampOffset(_ value: CGFloat) -> CGFloat {
+        min(max(value, -0.6), 0.6)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                GeometryReader { geo in
+                    let frameWidth = geo.size.width
+                    let frameHeight = frameWidth / 1.2
+                    TransformedPhotoView(
+                        image: photo.image,
+                        scale: scale,
+                        offsetX: offsetX,
+                        offsetY: offsetY,
+                        width: frameWidth,
+                        height: frameHeight
+                    )
+                    .overlay(
+                        Rectangle()
+                            .stroke(Color.white.opacity(0.5), lineWidth: 1)
+                    )
+                    .gesture(
+                        SimultaneousGesture(
+                            MagnificationGesture()
+                                .onChanged { value in
+                                    if pinchBaseScale == nil {
+                                        pinchBaseScale = scale
+                                    }
+                                    scale = clampScale((pinchBaseScale ?? scale) * value)
+                                }
+                                .onEnded { _ in
+                                    pinchBaseScale = nil
+                                },
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    if dragBaseOffset == nil {
+                                        dragBaseOffset = (x: offsetX, y: offsetY)
+                                    }
+                                    let base = dragBaseOffset ?? (x: offsetX, y: offsetY)
+                                    offsetX = clampOffset(base.x + value.translation.width / frameWidth)
+                                    offsetY = clampOffset(base.y + value.translation.height / frameHeight)
+                                }
+                                .onEnded { _ in
+                                    dragBaseOffset = nil
+                                }
+                        )
+                    )
+                }
+                .aspectRatio(1.2, contentMode: .fit)
+
+                Text("Cubit untuk zoom, geser untuk atur posisi")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 12) {
+                    Button("Pas") {
+                        scale = photo.fitScale
+                        offsetX = 0
+                        offsetY = 0
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Penuh") {
+                        scale = 1
+                        offsetX = 0
+                        offsetY = 0
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Reset") {
+                        scale = 1
+                        offsetX = 0
+                        offsetY = 0
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .font(.body.weight(.semibold))
+
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .navigationTitle("Atur Foto Sel \(cellIndex + 1)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Batal") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Simpan") {
+                        onSave(scale, offsetX, offsetY)
+                        dismiss()
+                    }
+                    .fontWeight(.bold)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

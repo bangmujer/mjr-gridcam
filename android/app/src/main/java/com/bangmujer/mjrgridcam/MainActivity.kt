@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.media.ExifInterface
 import android.net.Uri
@@ -29,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -49,7 +53,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
 
-    private val photos = arrayOfNulls<Bitmap>(6)
+    private val photos = arrayOfNulls<GridPhoto>(6)
     private var activeIndex = 0
     private var label = ""
     private var flashMode = ImageCapture.FLASH_MODE_OFF
@@ -66,7 +70,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var doneButton: Button
     private lateinit var shutterButton: Button
     private val cellFrames = mutableListOf<FrameLayout>()
-    private val cellImages = mutableListOf<ImageView>()
+    private val cellViews = mutableListOf<PhotoCellView>()
 
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -87,6 +91,14 @@ class MainActivity : ComponentActivity() {
             if (uri != null) loadFromGallery(uri)
         }
 
+    // Bar atas: tandai sampai 6 foto sekaligus.
+    private val multiGalleryLauncher =
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
+            if (uris.isNotEmpty()) loadMultipleFromGallery(uris)
+        }
+
+    private var editorOpen = false
+
     private val scaleDetector by lazy {
         ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -100,7 +112,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.pointerCount > 1) scaleDetector.onTouchEvent(ev)
+        // Saat editor foto terbuka, pinch untuk foto, bukan zoom kamera.
+        if (!editorOpen && ev.pointerCount > 1) scaleDetector.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
     }
 
@@ -195,8 +208,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         for (i in 0 until 6) {
-            val image = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+            val image = PhotoCellView().apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -247,7 +259,7 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { onCellClicked(i) }
             }
             cellFrames.add(cell)
-            cellImages.add(image)
+            cellViews.add(image)
             grid.addView(cell)
         }
         root.addView(grid)
@@ -288,7 +300,11 @@ class MainActivity : ComponentActivity() {
         flashButton = barButton("Flash: Off") { cycleFlash() }
         topBar.addView(flashButton)
         topBar.addView(barButton("Flip") { flipCamera() })
-        topBar.addView(barButton("Galeri") { galleryLauncher.launch("image/*") })
+        topBar.addView(barButton("Galeri") {
+            multiGalleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        })
         topBar.addView(barButton("Keterangan") { editLabel() })
         root.addView(topBar)
 
@@ -333,7 +349,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshCells() {
         for (i in 0 until 6) {
-            cellImages[i].setImageBitmap(photos[i])
+            cellViews[i].photo = photos[i]
             cellFrames[i].background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Color.TRANSPARENT)
@@ -442,12 +458,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun placePhoto(bmp: Bitmap) {
-        photos[activeIndex]?.recycle()
-        photos[activeIndex] = CollageComposer.downscale(bmp, 1600)
+        placePhotoAt(bmp, activeIndex)
         val next = (1..6).map { (activeIndex + it) % 6 }.firstOrNull { photos[it] == null }
         if (next != null) activeIndex = next
         refreshCells()
         if (photos.all { it != null }) toast("6 foto lengkap — tekan Selesai")
+    }
+
+    private fun placePhotoAt(bmp: Bitmap, index: Int) {
+        photos[index]?.bitmap?.recycle()
+        photos[index] = GridPhoto(CollageComposer.downscale(bmp, 1600))
+    }
+
+    /** Isi berurutan mulai sel aktif, wrap-around, menimpa isi lama. */
+    private fun placePhotos(bitmaps: List<Bitmap>) {
+        if (bitmaps.isEmpty()) return
+        val start = activeIndex
+        bitmaps.take(6).forEachIndexed { offset, bmp ->
+            placePhotoAt(bmp, (start + offset) % 6)
+        }
+        val last = (start + minOf(bitmaps.size, 6) - 1) % 6
+        val next = (1..6).map { (last + it) % 6 }.firstOrNull { photos[it] == null }
+        activeIndex = next ?: last
+        refreshCells()
+        if (photos.all { it != null }) toast("6 foto lengkap — tekan Selesai")
+        else toast("${bitmaps.size} foto dimasukkan")
     }
 
     private fun onCellClicked(index: Int) {
@@ -456,23 +491,24 @@ class MainActivity : ComponentActivity() {
             refreshCells()
             return
         }
-        val items = arrayOf("Foto ulang sel ini", "Ambil dari galeri", "Hapus foto")
+        val items = arrayOf("Atur foto (zoom/geser)", "Foto ulang sel ini", "Ambil dari galeri", "Hapus foto")
         AlertDialog.Builder(this)
             .setTitle("Sel ${index + 1}")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> editPhoto(index)
+                    1 -> {
                         activeIndex = index
                         refreshCells()
                         toast("Jepret untuk mengganti foto sel ${index + 1}")
                     }
-                    1 -> {
+                    2 -> {
                         activeIndex = index
                         refreshCells()
                         galleryLauncher.launch("image/*")
                     }
-                    2 -> {
-                        photos[index]?.recycle()
+                    3 -> {
+                        photos[index]?.bitmap?.recycle()
                         photos[index] = null
                         activeIndex = index
                         refreshCells()
@@ -485,23 +521,35 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Galeri / decode ----------
 
+    private fun decodeGallery(uri: Uri): Bitmap? = try {
+        val degrees = contentResolver.openInputStream(uri)?.use { stream ->
+            exifDegrees(ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+            ))
+        } ?: 0f
+        val raw = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it)
+        }
+        raw?.let { CollageComposer.rotate(it, degrees) }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun loadFromGallery(uri: Uri) {
         ioExecutor.execute {
-            val bmp = try {
-                val degrees = contentResolver.openInputStream(uri)?.use { stream ->
-                    exifDegrees(ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
-                    ))
-                } ?: 0f
-                val raw = contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it)
-                }
-                raw?.let { CollageComposer.rotate(it, degrees) }
-            } catch (e: Exception) {
-                null
-            }
+            val bmp = decodeGallery(uri)
             runOnUiThread {
                 if (bmp != null) placePhoto(bmp) else toast("Gagal membuka gambar dari galeri")
+            }
+        }
+    }
+
+    private fun loadMultipleFromGallery(uris: List<Uri>) {
+        ioExecutor.execute {
+            val bitmaps = uris.take(6).mapNotNull { decodeGallery(it) }
+            runOnUiThread {
+                if (bitmaps.isNotEmpty()) placePhotos(bitmaps)
+                else toast("Gagal membuka gambar dari galeri")
             }
         }
     }
@@ -555,7 +603,7 @@ class MainActivity : ComponentActivity() {
             .setMessage("Semua foto dan keterangan dihapus.")
             .setPositiveButton("Reset") { _, _ ->
                 for (i in photos.indices) {
-                    photos[i]?.recycle()
+                    photos[i]?.bitmap?.recycle()
                     photos[i] = null
                 }
                 label = ""
@@ -666,6 +714,173 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 toastOnUi("Gagal membagikan: ${e.message}")
             }
+        }
+    }
+
+    // ---------- Atur foto per sel ----------
+
+    private fun editPhoto(index: Int) {
+        val photo = photos[index] ?: return
+        val editor = PhotoEditorView(photo)
+        val hint = TextView(this).apply {
+            text = "Cubit untuk zoom, geser untuk atur posisi"
+            setTextColor(Color.DKGRAY)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(4))
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        buttons.addView(barButton("Pas") { editor.applyFit() })
+        buttons.addView(barButton("Penuh") { editor.applyFull() })
+        buttons.addView(barButton("Reset") { editor.resetToInitial() })
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(editor, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            addView(hint)
+            addView(buttons)
+        }
+        editorOpen = true
+        AlertDialog.Builder(this)
+            .setTitle("Atur foto sel ${index + 1}")
+            .setView(container)
+            .setPositiveButton("Simpan") { _, _ ->
+                photo.scale = editor.workScale
+                photo.offsetX = editor.workOffsetX
+                photo.offsetY = editor.workOffsetY
+                refreshCells()
+            }
+            .setNegativeButton("Batal", null)
+            .setOnDismissListener { editorOpen = false }
+            .show()
+    }
+
+    /** Sel grid: foto digambar dengan transform, latar hitam, kosong transparan. */
+    private inner class PhotoCellView : View(this@MainActivity) {
+        var photo: GridPhoto? = null
+            set(value) {
+                field = value
+                invalidate()
+            }
+        private val bgPaint = Paint().apply { color = Color.BLACK }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val current = photo ?: return
+            val dst = RectF(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawRect(dst, bgPaint)
+            CollageComposer.drawTransformed(
+                canvas, current.bitmap, current.scale, current.offsetX, current.offsetY, dst
+            )
+        }
+    }
+
+    /** Editor bingkai 1,2:1 — pinch zoom + drag geser, nilai kerja terpisah. */
+    private inner class PhotoEditorView(photo: GridPhoto) : View(this@MainActivity) {
+        private val bitmap = photo.bitmap
+        private val initialScale = photo.scale
+        private val initialOffsetX = photo.offsetX
+        private val initialOffsetY = photo.offsetY
+        var workScale = photo.scale
+            private set
+        var workOffsetX = photo.offsetX
+            private set
+        var workOffsetY = photo.offsetY
+            private set
+
+        private val bgPaint = Paint().apply { color = Color.BLACK }
+        private var lastX = 0f
+        private var lastY = 0f
+
+        private val pinchDetector = ScaleGestureDetector(
+            this@MainActivity,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val minScale = CollageComposer.fitScale(bitmap)
+                    workScale = (workScale * detector.scaleFactor).coerceIn(minScale, 4f)
+                    invalidate()
+                    return true
+                }
+            }
+        )
+
+        fun applyFit() {
+            workScale = CollageComposer.fitScale(bitmap)
+            workOffsetX = 0f
+            workOffsetY = 0f
+            invalidate()
+        }
+
+        fun applyFull() {
+            workScale = 1f
+            workOffsetX = 0f
+            workOffsetY = 0f
+            invalidate()
+        }
+
+        fun resetToInitial() {
+            workScale = initialScale
+            workOffsetX = initialOffsetX
+            workOffsetY = initialOffsetY
+            invalidate()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec).takeIf { it > 0 } ?: dp(320)
+            setMeasuredDimension(w, (w / 1.2f).toInt())
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val dst = RectF(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawRect(dst, bgPaint)
+            CollageComposer.drawTransformed(
+                canvas, bitmap, workScale, workOffsetX, workOffsetY, dst
+            )
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            pinchDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x
+                    lastY = event.y
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // Pinch mulai: jangan drag.
+                    lastX = event.x
+                    lastY = event.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount == 1 && !pinchDetector.isInProgress) {
+                        if (width > 0 && height > 0) {
+                            workOffsetX = (workOffsetX + (event.x - lastX) / width)
+                                .coerceIn(-0.6f, 0.6f)
+                            workOffsetY = (workOffsetY + (event.y - lastY) / height)
+                                .coerceIn(-0.6f, 0.6f)
+                            invalidate()
+                        }
+                    }
+                    lastX = event.x
+                    lastY = event.y
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    performClick()
+                }
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
         }
     }
 

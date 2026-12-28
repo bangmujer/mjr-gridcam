@@ -5,13 +5,20 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 
+/** Foto satu sel + transform ala IG. Offset ternormalisasi ke ukuran sel. */
+class GridPhoto(
+    val bitmap: Bitmap,
+    var scale: Float = 1f,
+    var offsetX: Float = 0f,
+    var offsetY: Float = 0f
+)
+
 /**
  * Menyusun 6 foto jadi kolase 2x3 (1920x2400) dengan banner keterangan
- * navy-merah di atas tengah, meniru contoh hasil MJR GridCam.
+ * navy-merah di atas tengah.
  */
 object CollageComposer {
     const val WIDTH = 1920
@@ -22,7 +29,7 @@ object CollageComposer {
     private val NAVY = Color.rgb(10, 35, 66)
     private val RED = Color.rgb(220, 30, 45)
 
-    fun compose(photos: List<Bitmap?>, label: String): Bitmap {
+    fun compose(photos: List<GridPhoto?>, label: String): Bitmap {
         val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
@@ -35,14 +42,12 @@ object CollageComposer {
             val col = i % COLS
             val row = i / COLS
             val dst = RectF(col * cellW, row * cellH, (col + 1) * cellW, (row + 1) * cellH)
-            val bmp = photos.getOrNull(i)
-            if (bmp == null) {
-                paint.color = Color.BLACK
-                paint.style = Paint.Style.FILL
-                canvas.drawRect(dst, paint)
-            } else {
-                val src = centerCropRect(bmp.width, bmp.height, cellW / cellH)
-                canvas.drawBitmap(bmp, src, dst, paint)
+            val photo = photos.getOrNull(i)
+            paint.color = Color.BLACK
+            paint.style = Paint.Style.FILL
+            canvas.drawRect(dst, paint)
+            if (photo != null) {
+                drawTransformed(canvas, photo.bitmap, photo.scale, photo.offsetX, photo.offsetY, dst)
             }
         }
 
@@ -60,17 +65,38 @@ object CollageComposer {
         return out
     }
 
-    private fun centerCropRect(srcW: Int, srcH: Int, targetAspect: Float): Rect {
-        val srcAspect = srcW.toFloat() / srcH.toFloat()
-        return if (srcAspect > targetAspect) {
-            val w = (srcH * targetAspect).toInt()
-            val left = (srcW - w) / 2
-            Rect(left, 0, left + w, srcH)
-        } else {
-            val h = (srcW / targetAspect).toInt()
-            val top = (srcH - h) / 2
-            Rect(0, top, srcW, top + h)
-        }
+    /** Skala "pas" (seluruh foto terlihat) relatif terhadap aspect-fill. */
+    fun fitScale(bitmap: Bitmap): Float {
+        val cellW = WIDTH / COLS.toFloat()
+        val cellH = HEIGHT / ROWS.toFloat()
+        val fit = minOf(cellW / bitmap.width, cellH / bitmap.height)
+        val fill = maxOf(cellW / bitmap.width, cellH / bitmap.height)
+        return fit / fill
+    }
+
+    /**
+     * Gambar bitmap ke dst dengan semantik transform GridPhoto:
+     * scale=1 aspect-fill tengah, pusat digeser offset*ukuran dst, clip dst.
+     */
+    fun drawTransformed(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        scale: Float,
+        offsetX: Float,
+        offsetY: Float,
+        dst: RectF
+    ) {
+        val base = maxOf(dst.width() / bitmap.width, dst.height() / bitmap.height)
+        val w = bitmap.width * base * scale
+        val h = bitmap.height * base * scale
+        val cx = dst.centerX() + offsetX * dst.width()
+        val cy = dst.centerY() + offsetY * dst.height()
+        val rect = RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.save()
+        canvas.clipRect(dst)
+        canvas.drawBitmap(bitmap, null, rect, paint)
+        canvas.restore()
     }
 
     private fun drawBanner(canvas: Canvas, text: String) {

@@ -15,6 +15,29 @@ extension UIImage {
     }
 }
 
+
+/// Satu foto di sel grid beserta transform-nya (atur foto ala IG).
+/// scale = 1 berarti aspect-fill tengah (perilaku awal); scale lebih
+/// kecil menampilkan lebih banyak foto (mode Pas), lebih besar zoom.
+/// offset ternormalisasi terhadap lebar/tinggi sel: pusat gambar
+/// digeser offsetX*lebarSel, offsetY*tinggiSel dari pusat sel.
+struct GridPhoto {
+    var image: UIImage
+    var scale: CGFloat = 1
+    var offsetX: CGFloat = 0
+    var offsetY: CGFloat = 0
+
+    /// Scale saat seluruh foto terlihat utuh di sel (mode Pas),
+    /// relatif terhadap aspect-fill. Sel kolase 960x800.
+    var fitScale: CGFloat {
+        let iw = max(image.size.width, 1)
+        let ih = max(image.size.height, 1)
+        let fill = max(960 / iw, 800 / ih)
+        let fit = min(960 / iw, 800 / ih)
+        return fit / fill
+    }
+}
+
 /// Menyusun 6 foto jadi satu kolase 1920x2400 (grid 2x3),
 /// tiap sel 960x800 crop tengah (aspect fill), celah putih 6px
 /// di garis antar sel, sel kosong hitam, plus banner keterangan
@@ -27,7 +50,7 @@ enum CollageComposer {
     private static let navy = UIColor(red: 10.0 / 255.0, green: 35.0 / 255.0, blue: 66.0 / 255.0, alpha: 1)
     private static let bannerRed = UIColor(red: 0.85, green: 0.05, blue: 0.15, alpha: 1)
 
-    static func compose(photos: [UIImage?], label: String) -> UIImage {
+    static func compose(photos: [GridPhoto?], label: String) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -50,7 +73,7 @@ enum CollageComposer {
                     height: cellSize.height
                 )
                 if index < photos.count, let photo = photos[index] {
-                    drawAspectFill(photo, in: cellRect, context: cgContext)
+                    drawTransformed(photo, in: cellRect, context: cgContext)
                 }
             }
 
@@ -63,20 +86,35 @@ enum CollageComposer {
         }
     }
 
-    private static func drawAspectFill(_ image: UIImage, in rect: CGRect, context: CGContext) {
-        let imageSize = image.size
-        guard imageSize.width > 0, imageSize.height > 0 else { return }
-        let scale = max(rect.width / imageSize.width, rect.height / imageSize.height)
-        let drawSize = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
-        let drawRect = CGRect(
-            x: rect.midX - drawSize.width / 2,
-            y: rect.midY - drawSize.height / 2,
-            width: drawSize.width,
-            height: drawSize.height
-        )
+    /// Gambar satu sel dengan transform foto: latar hitam, clip ke
+    /// sel, ukuran dasar aspect-fill dikali scale, pusat digeser
+    /// offset ternormalisasi. Semantik sama persis dengan preview
+    /// di GridCellView/editor (WYSIWYG).
+    private static func drawTransformed(_ photo: GridPhoto, in rect: CGRect, context: CGContext) {
         context.saveGState()
+        context.setFillColor(UIColor.black.cgColor)
+        context.fill(rect)
         context.clip(to: rect)
-        image.draw(in: drawRect)
+
+        let imageSize = photo.image.size
+        if imageSize.width > 0, imageSize.height > 0 {
+            let base = max(rect.width / imageSize.width, rect.height / imageSize.height)
+            let drawSize = CGSize(
+                width: imageSize.width * base * photo.scale,
+                height: imageSize.height * base * photo.scale
+            )
+            let center = CGPoint(
+                x: rect.midX + photo.offsetX * rect.width,
+                y: rect.midY + photo.offsetY * rect.height
+            )
+            let drawRect = CGRect(
+                x: center.x - drawSize.width / 2,
+                y: center.y - drawSize.height / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            )
+            photo.image.draw(in: drawRect)
+        }
         context.restoreGState()
     }
 
