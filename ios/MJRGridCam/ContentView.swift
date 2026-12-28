@@ -478,8 +478,8 @@ struct ContentView: View {
         HStack {
             Button {
                 // Galeri utama: tandai sampai 6 foto sekaligus,
-                // diisi berurutan mulai dari sel aktif.
-                multiPickerStartIndex = model.activeIndex
+                // selalu diisi berurutan mulai dari sel 1.
+                multiPickerStartIndex = 0
                 showMultiPicker = true
             } label: {
                 Image(systemName: "photo.on.rectangle")

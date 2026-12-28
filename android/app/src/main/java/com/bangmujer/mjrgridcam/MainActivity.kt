@@ -470,10 +470,10 @@ class MainActivity : ComponentActivity() {
         photos[index] = GridPhoto(CollageComposer.downscale(bmp, 1600))
     }
 
-    /** Isi berurutan mulai sel aktif, wrap-around, menimpa isi lama. */
+    /** Isi berurutan selalu mulai sel 1, wrap-around, menimpa isi lama. */
     private fun placePhotos(bitmaps: List<Bitmap>) {
         if (bitmaps.isEmpty()) return
-        val start = activeIndex
+        val start = 0
         bitmaps.take(6).forEachIndexed { offset, bmp ->
             placePhotoAt(bmp, (start + offset) % 6)
         }

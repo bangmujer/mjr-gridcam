@@ -25,6 +25,6 @@ GitHub Actions (`.github/workflows/build.yml`) membangun:
 
 Keduanya diterbitkan ke GitHub Release versi + rolling `latest`.
 
-Bundle/application ID: `com.bangmujer.mjrgridcam` · Versi 0.2.0
+Bundle/application ID: `com.bangmujer.mjrgridcam` · Versi 0.2.1
 
 — MJR
