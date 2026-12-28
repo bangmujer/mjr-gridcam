@@ -97,17 +97,25 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geo in
+            // .ignoresSafeArea() di bawah membuat geo.safeAreaInsets
+            // jadi 0, jadi inset asli dibaca dari window. Tanpa ini
+            // bar atas ketutup Dynamic Island/status bar.
+            let windowInsets = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+                .first?.safeAreaInsets ?? .zero
+            let topInset = max(geo.safeAreaInsets.top, windowInsets.top)
+            let bottomInset = max(geo.safeAreaInsets.bottom, windowInsets.bottom)
             let topBarHeight: CGFloat = 54
             let hintHeight: CGFloat = 24
             let bottomBarHeight: CGFloat = 104
             let availableHeight = geo.size.height
-                - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom
+                - topInset - bottomInset
                 - topBarHeight - hintHeight - bottomBarHeight
             let gridWidth = max(min(geo.size.width, availableHeight * 0.8), 0)
             let gridHeight = gridWidth * 1.25
             let gridRect = CGRect(
                 x: (geo.size.width - gridWidth) / 2,
-                y: geo.safeAreaInsets.top + topBarHeight,
+                y: topInset + topBarHeight,
                 width: gridWidth,
                 height: gridHeight
             )
@@ -144,9 +152,9 @@ struct ContentView: View {
                 }
                 .frame(
                     width: geo.size.width,
-                    height: geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom
+                    height: geo.size.height - topInset - bottomInset
                 )
-                .padding(.top, geo.safeAreaInsets.top)
+                .padding(.top, topInset)
 
                 if camera.state == .denied || camera.state == .unavailable {
                     if model.filledCount == 0 {
